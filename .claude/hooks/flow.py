@@ -1,6 +1,7 @@
 """Workflow state and guards for Claude Code hooks and pre-commit. Standard library only.
 
   state   print the current state and the instruction file to read; --fetch first looks at origin (SessionStart)
+  prompt  repeat the state and the change.md reminder with each user prompt (UserPromptSubmit, never blocks)
   guard   block edits to fixed files and commits from subagents (PreToolUse, exit 2)
   stop    block finishing while a hard rule is broken (Stop / SubagentStop, exit 2)
   verify  the same checks for pre-commit (exit 1)
@@ -44,6 +45,9 @@ HARMLESS_REDIRECT = re.compile(r"\d?>&\d|\d?>\s*(/dev/null|\$null|NUL)\b", re.I)
 WRITE_HINT = re.compile(r">|\b(sed\s+-i|tee|rm|mv|truncate|Set-Content|Add-Content|Out-File|"
                         r"Remove-Item|Move-Item|Copy-Item|git\s+(checkout|restore|rm|mv))\b")
 GIT_COMMIT = re.compile(r"(^|[;&|(]|\n)\s*git(\s+-\S+(\s+[^-\s]\S*)?)*\s+(commit|push)\b")
+CHANGE_NOTE = ("If this message alters something already written (a spec, the foundation's terms, naming or "
+               "screen map, a plan or a principle), follow .claude/instructions/change.md first, whatever the state: `flow.py refs` "
+               "for the blast radius before any edit, /speckit-converge then /speckit-analyze after, refs again to close.")
 INSTRUCTION = {"SETUP": "setup.md", "INTAKE": "intake.md", "CLARIFY": "clarify.md",
                "PLAN": "plan.md", "TASKS": "tasks.md", "IMPLEMENT": "implement.md", "FINISH": "finish.md"}
 
@@ -134,6 +138,22 @@ def current_state():
     if OPEN_ITEM.search(read(f"{feature}/tasks.md")):
         return "IMPLEMENT", feature
     return ("FINISH" if tree_dirty() else "IDLE"), feature
+
+
+def state_line(state, feature):
+    where = f" feature={feature}" if feature else ""
+    read_first = f".claude/instructions/{INSTRUCTION[state]}" if state in INSTRUCTION else "CLAUDE.md (IDLE row)"
+    return f"STATE={state}{where} -> read {read_first}"
+
+
+def prompt_context():
+    """Said with every user prompt, so a request to change written behaviour is routed to change.md mid-session."""
+    try:
+        state, feature = current_state()
+    except Exception:  # never refuse a prompt: a crash here must not swallow what the user typed
+        return "STATE=unknown: run `python -I .claude/hooks/flow.py state`. " + CHANGE_NOTE
+    line = state_line(state, feature)
+    return line if state == "SETUP" else f"{line}\n{CHANGE_NOTE}"
 
 
 def git(*args, timeout=None):
@@ -347,9 +367,7 @@ def main(argv):
     if command == "state":
         unreachable = "--fetch" in argv and has_origin() and not fetched(FETCH_AT_START_S)
         state, feature = current_state()
-        where = f" feature={feature}" if feature else ""
-        read_first = f".claude/instructions/{INSTRUCTION[state]}" if state in INSTRUCTION else "CLAUDE.md (IDLE row)"
-        print(f"STATE={state}{where} -> read {read_first}")
+        print(state_line(state, feature))
         others = unfinished(feature)
         if others:
             print("unfinished: " + "; ".join(others))
@@ -359,6 +377,8 @@ def main(argv):
             print(line)
         if state != "SETUP" and missing_hooks():  # SETUP installs them; a new clone never passes through it
             print("the commit and push checks are not installed in this clone: run `pre-commit install`.")
+    elif command == "prompt":
+        print(prompt_context())
     elif command == "pushcheck":
         reason = pushcheck()
         if reason:

@@ -155,6 +155,37 @@ class StateTest(unittest.TestCase):
         self.assertIn(".claude/instructions/plan.md", self.repo.state())
 
 
+class PromptTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+
+    def prompt(self):
+        out = run(self.repo.root, "prompt")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_repeats_the_state_and_points_changes_to_change_md(self):
+        self.repo.feature(**{"spec.md": "s\n", "plan.md": "p\n", "tasks.md": "- [ ] T001 x\n"})
+        out = self.prompt()
+        self.assertIn("STATE=IMPLEMENT feature=specs/001-demo -> read .claude/instructions/implement.md", out)
+        self.assertIn(".claude/instructions/change.md", out)
+
+    def test_idle_also_points_changes_to_change_md(self):
+        self.assertIn(".claude/instructions/change.md", self.prompt())
+
+    def test_setup_has_nothing_to_change_yet(self):
+        self.repo.write("scripts/gate.ps1", "# GATE-NOT-CONFIGURED\nexit 1\n")
+        out = self.prompt()
+        self.assertIn("STATE=SETUP", out)
+        self.assertNotIn("change.md", out)
+
+    def test_never_blocks_the_prompt_when_the_state_cannot_be_read(self):
+        self.repo.feature(**{"spec.md": "s\n", "plan.md": "p\n"})
+        (self.repo.root / "specs/001-demo/checklists/ux.md").mkdir(parents=True)  # unreadable as a file
+        self.assertIn("STATE=unknown", self.prompt())
+
+
 class TwoClones:
     """The Repo above pushed to a bare origin, plus a second developer's clone of it."""
 

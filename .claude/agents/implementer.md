@@ -23,7 +23,7 @@ Follow `.claude/instructions/agent-contract.md`.
 5. Conditional checks: run each row whose condition the project meets; skip the others.
    | Project has | Check |
    |---|---|
-   | a package.json depending on `react` | react-doctor skill regression check; the score must not drop |
+   | a package.json depending on `react` | react-doctor regression check with the project's pinned copy: `npm --prefix <dir> exec -- react-doctor <dir> --verbose --scope changed`; the score must not drop. Never `npx react-doctor@latest` |
    | `firebase.json` | tests run against the Firebase emulators; security rules validated |
    | `cdk.json`, or a CloudFormation or SAM template | synthesize and validate only (`cdk synth`, `cfn-lint`) |
    | `app.yaml`, `cloudbuild.yaml` or another Google Cloud deploy config | validate only (`--dry-run` where offered) |
