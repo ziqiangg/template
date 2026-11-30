@@ -4,7 +4,8 @@
 !env.template
 /secrets/
 
-# local Claude Code and Spec Kit state
+# local Claude Code and Spec Kit state, and the gate's failure logs
+.gate/
 .claude/settings.local.json
 .claude/worktrees/
 
